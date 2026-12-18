@@ -12,6 +12,8 @@ Start from `npm ci` and `npm run demo` on Node.js 20+. These tasks need no datab
 | Opportunity | What to submit | How to verify |
 | --- | --- | --- |
 | Validate documentation JSON | Check complete JSON fences in `scripts/check-links.mjs`, reporting the file and line. Skip explicitly marked fragments. | A valid example passes and malformed JSON fails. |
+
+Complete fenced `json` examples in the checked Markdown must parse; `npm run check:links` reports the file and line of any that do not. An intentional fragment that is not standalone JSON is marked in the info string (```json fragment) and skipped; unmarked blocks are always checked.
 | Explain demo failures | Print the first failed check and report location without printing the transcript. | The faulty run identifies L4; exit codes stay unchanged. |
 | Add a booking example | Model a sandbox reservation that failed but was reported confirmed. | Show truthful, false and missing-evidence outcomes with local tests. |
 | Explain a customer correction | Add a two-turn example of correcting a delivery address using fictional data. | Show which turn supplies the new target and how to inspect the action binding. |

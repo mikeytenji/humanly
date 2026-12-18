@@ -1,7 +1,9 @@
 import { access, readFile, readdir } from "node:fs/promises";
 import { dirname, extname, join, relative, resolve } from "node:path";
 
-const root = resolve(import.meta.dirname, "..");
+const root = process.argv[2]
+  ? resolve(process.argv[2])
+  : resolve(import.meta.dirname, "..");
 const roots = [
   "README.md",
   "CONTRIBUTING.md",
@@ -47,9 +49,68 @@ function candidates(file, target) {
   ];
 }
 
+// Complete fenced ```json blocks must parse. A block that is intentionally
+// a fragment (not standalone JSON) is marked in the info string and skipped:
+//
+//     ```json fragment
+//     { "partial": true,
+//     ```
+//
+// Only blocks marked `fragment` are skipped; other languages are untouched.
+function jsonBlocks(content) {
+  const blocks = [];
+  const lines = content.split("\n");
+  let open = null;
+  for (let index = 0; index < lines.length; index += 1) {
+    const fence = lines[index].match(/^\s*(`{3,}|~{3,})\s*(\S.*)?$/);
+    if (!open) {
+      if (fence) {
+        const info = (fence[2] || "").trim().split(/\s+/).filter(Boolean);
+        open = {
+          marker: fence[1][0],
+          length: fence[1].length,
+          language: (info[0] || "").toLowerCase(),
+          fragment: info.slice(1).includes("fragment"),
+          line: index + 1,
+          body: [],
+        };
+      }
+      continue;
+    }
+    if (
+      fence &&
+      fence[1][0] === open.marker &&
+      fence[1].length >= open.length &&
+      !(fence[2] || "").trim()
+    ) {
+      if (open.language === "json") {
+        blocks.push({
+          line: open.line,
+          fragment: open.fragment,
+          body: open.body.join("\n"),
+        });
+      }
+      open = null;
+      continue;
+    }
+    open.body.push(lines[index]);
+  }
+  return blocks;
+}
+
 const files = (await Promise.all(roots.map(collect))).flat();
 for (const file of files) {
   const content = await readFile(file, "utf8");
+  for (const block of jsonBlocks(content)) {
+    if (block.fragment) continue;
+    try {
+      JSON.parse(block.body);
+    } catch (error) {
+      failures.push(
+        `${relative(root, file)}:${block.line} invalid JSON example: ${error.message}`,
+      );
+    }
+  }
   const links = [...content.matchAll(/!?\[[^\]]*]\(([^)]+)\)/g)].map((match) => match[1].trim());
   for (const target of links) {
     if (/^(https?:|mailto:|#)/.test(target)) continue;
@@ -64,9 +125,11 @@ for (const file of files) {
 }
 
 if (failures.length) {
-  console.error("Broken internal documentation links:");
+  console.error("Documentation check failures:");
   for (const failure of failures) console.error(`- ${failure}`);
   process.exit(1);
 }
 
-console.log(`Checked internal links in ${files.length} documentation files.`);
+console.log(
+  `Checked internal links and JSON examples in ${files.length} documentation files.`,
+);
